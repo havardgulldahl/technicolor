@@ -8,7 +8,7 @@ from technicolorgateway.datamodels import NetworkDevice
 from homeassistant.components.device_tracker import ScannerEntity, SourceType
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -85,8 +85,18 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
         return self._mac
 
     @property
-    def device_info(self):
-        return {"connections": {(CONNECTION_NETWORK_MAC, self._mac)}}
+    def device_info(self) -> DeviceInfo:
+        device = self._device
+        info = DeviceInfo(
+            connections={(CONNECTION_NETWORK_MAC, self._mac)},
+            via_device=(DOMAIN, self.coordinator.config_entry.entry_id),
+        )
+        if device is not None:
+            info["name"] = self.name
+            info["model"] = (
+                device.product_class or device.dhcp_vendor_class or device.device_type
+            )
+        return info
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -94,19 +104,42 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
         if device is None:
             return {}
         attrs = {
+            "gateway_name": device.friendly_name,
             "interface": device.interface_tag,
             "interface_type": device.interface_type,
+            "connection": (
+                "ethernet" if device.is_ethernet else "wifi" if device.ssid else None
+            ),
+            "band": (
+                "2.4 GHz"
+                if device.is_24ghz
+                else "5 GHz"
+                if device.is_5ghz
+                else "6 GHz"
+                if device.is_6ghz
+                else None
+            ),
             "ssid": device.ssid,
             "radio": device.radio,
             "port": device.port,
             "speed": device.speed,
             "signal_strength": device.signal_strength,
+            "backhaul_type": device.backhaul_type,
+            "ipv4": str(device.ipv4) if device.ipv4 else None,
             "ipv6": str(device.ipv6) if device.ipv6 else None,
             "device_type": device.device_type,
+            "host_type": device.host_type,
             "vendor_class": device.dhcp_vendor_class,
+            "product_class": device.product_class,
+            "lease_type": device.lease_type,
+            "lease_time_remaining": device.lease_time_remaining,
+            "firewall_zone": device.firewall_zone,
+            "priority": device.priority,
             "connected_since": device.connected_time.isoformat(),
             "bytes_sent": device.bytes_sent,
             "bytes_received": device.bytes_received,
+            "packets_sent": device.pkts_sent,
+            "packets_received": device.pkts_received,
             "is_guest": device.is_guest,
             "is_satellite": device.is_satellite,
         }
