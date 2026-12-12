@@ -1,54 +1,26 @@
 """The technicolor integration."""
-from datetime import timedelta
+from __future__ import annotations
 
-from .const import DOMAIN
-from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from .router import TechnicolorRouter
 
-PLATFORMS = ["device_tracker"]
-SCAN_INTERVAL = timedelta(seconds=30)
+from .const import DOMAIN, PLATFORMS
+from .coordinator import TechnicolorCoordinator
 
 
-async def async_setup(hass, config):
-    """Set up the technicolor integration."""
-    conf = config.get(DOMAIN)
-    if conf is None:
-        return True
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up Technicolor from a config entry."""
+    coordinator = TechnicolorCoordinator(hass, entry)
+    await coordinator.async_config_entry_first_refresh()
 
-    # save the options from config yaml
-    options = {}
-    hass.data[DOMAIN] = {"yaml_options": options}
-
-    # check if already configured
-    domains_list = hass.config_entries.async_domains()
-    if DOMAIN in domains_list:
-        return True
-
-    hass.async_create_task(
-        hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": SOURCE_IMPORT}, data=conf
-        )
-    )
-
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
-    """Set up Technicolor platform."""
-
-    # import options from yaml if empty
-    yaml_options = hass.data.get(DOMAIN, {}).pop("yaml_options", {})
-    if not entry.options and yaml_options:
-        hass.config_entries.async_update_entry(entry, options=yaml_options)
-
-    technicolor_router = TechnicolorRouter(hass, entry)
-    await technicolor_router.setup()
-
-    hass.async_create_task(hass.config_entries.async_forward_entry_setup(entry, "device_tracker"))
-
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
-        DOMAIN: technicolor_router,
-    }
-
-    return True
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a config entry."""
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        coordinator: TechnicolorCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
+        await coordinator.async_shutdown()
+    return unloaded

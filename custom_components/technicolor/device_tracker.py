@@ -1,166 +1,113 @@
-"""Support for Technicolor routers."""
-import logging
-from typing import Dict, Any
+"""Device tracker for hosts known to a Technicolor gateway."""
+from __future__ import annotations
 
-import voluptuous as vol
+from typing import Any
 
-import homeassistant.helpers.config_validation as cv
-from homeassistant.components.device_tracker.config_entry import ScannerEntity
-from .router import TechnicolorRouter
+from technicolorgateway.datamodels import NetworkDevice
+
+from homeassistant.components.device_tracker import ScannerEntity, SourceType
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import (
-    CONF_DEVICES,
-    CONF_EXCLUDE,
-    CONF_HOST,
-    CONF_PASSWORD,
-    CONF_USERNAME,
-)
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
 from .const import DOMAIN
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from .coordinator import TechnicolorCoordinator
 
 DEFAULT_DEVICE_NAME = "Unknown device"
-SOURCE_TYPE_ROUTER = "router"
-
-_LOGGER = logging.getLogger(__name__)
-
-CONFIG_SCHEMA = vol.Schema(
-    {
-        DOMAIN: vol.Schema(
-            {
-                vol.Required(CONF_HOST): cv.string,
-                vol.Required(CONF_USERNAME): cv.string,
-                vol.Required(CONF_PASSWORD): cv.string,
-                vol.Optional(CONF_DEVICES, default=[]): vol.All(cv.ensure_list, [cv.string]),
-                vol.Optional(CONF_EXCLUDE, default=[]): vol.All(cv.ensure_list, [cv.string]),
-            }
-        ),
-    },
-    extra=vol.ALLOW_EXTRA,
-)
 
 
 async def async_setup_entry(
-        hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    """Set up device tracker for Technicolor component."""
-    router = hass.data[DOMAIN][entry.entry_id][DOMAIN]
-
-    tracked = set()
-
-    @callback
-    def update_router():
-        """Update the values of the router."""
-        add_entities(router, async_add_entities, tracked)
-
-    router.listeners.append(
-        async_dispatcher_connect(hass, router.signal_device_new, update_router)
-    )
-
-    update_router()
-
-
-@callback
-def add_entities(router, async_add_entities, tracked):
-    """Add new tracker entities from the gateway."""
-    _LOGGER.info(f"add_entities tracked ${tracked}")
-    new_tracked = []
-
-    for mac, device in router.devices.items():
-        if mac in tracked:
-            continue
-
-        new_tracked.append(TechnicolorDeviceScanner(router, device))
-        tracked.add(mac)
-        _LOGGER.info(f"add_entities {mac}")
-
-    if new_tracked:
-        async_add_entities(new_tracked, True)
-
-
-class TechnicolorDeviceScanner(ScannerEntity):
-    """Representation of a Technicolor device."""
-
-    def __init__(self, router: TechnicolorRouter, device) -> None:
-        """Initialize a Technicolor device."""
-        self._router = router
-        self._device = device
-        self._mac = device["mac"]
-        self._active = False
+    """Set up device trackers; new hosts are added as they appear."""
+    coordinator: TechnicolorCoordinator = hass.data[DOMAIN][entry.entry_id]
+    tracked: set[str] = set()
 
     @callback
-    def async_update_state(self) -> None:
-        """Update the Technicolor device."""
-        device = self._router.devices[self._mac]
-        self._device['ip'] = device['ip']
-        _LOGGER.info(f"updating state for ${self._mac} with ip ${self._device['ip']}")
-        self._active = self._device['ip'] is not None and self._device['ip'] != ""
+    def add_new() -> None:
+        new = [
+            TechnicolorDeviceScanner(coordinator, mac)
+            for mac in coordinator.data.devices
+            if mac not in tracked
+        ]
+        tracked.update(entity.mac_address for entity in new)
+        if new:
+            async_add_entities(new)
+
+    entry.async_on_unload(coordinator.async_add_listener(add_new))
+    add_new()
+
+
+class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], ScannerEntity):
+    """A host known to the gateway (wired or Wi-Fi)."""
+
+    _attr_source_type = SourceType.ROUTER
+
+    def __init__(self, coordinator: TechnicolorCoordinator, mac: str) -> None:
+        super().__init__(coordinator)
+        self._mac = mac
+        self._attr_unique_id = mac
 
     @property
-    def unique_id(self) -> str:
-        """Return a unique ID."""
-        return self._device['mac']
+    def _device(self) -> NetworkDevice | None:
+        return self.coordinator.data.devices.get(self._mac)
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.last_update_success
 
     @property
     def name(self) -> str:
-        """Return the name."""
-        return self._device['name'] or DEFAULT_DEVICE_NAME
+        device = self._device
+        if device is None:
+            return DEFAULT_DEVICE_NAME
+        return device.friendly_name or device.host_name or DEFAULT_DEVICE_NAME
 
     @property
-    def is_connected(self):
-        """Return true if the device is connected to the network."""
-        return self._active
+    def is_connected(self) -> bool:
+        device = self._device
+        return device is not None and device.state == "1"
 
     @property
-    def source_type(self) -> str:
-        """Return the source type."""
-        return SOURCE_TYPE_ROUTER
+    def hostname(self) -> str | None:
+        device = self._device
+        return device.host_name if device else None
 
     @property
-    def extra_state_attributes(self) -> Dict[str, Any]:
-        """Return the attributes."""
-        return {}
-
-    @property
-    def hostname(self) -> str:
-        """Return the hostname of device."""
-        return self._device['name']
-
-    @property
-    def ip_address(self) -> str:
-        """Return the primary ip address of the device."""
-        return self._device['ip']
+    def ip_address(self) -> str | None:
+        device = self._device
+        return str(device.ip_address) if device and device.ip_address else None
 
     @property
     def mac_address(self) -> str:
-        """Return the mac address of the device."""
-        return self._device['mac']
+        return self._mac
 
     @property
-    def device_info(self) -> Dict[str, Any]:
-        """Return the device information."""
-        return {}
+    def device_info(self):
+        return {"connections": {(CONNECTION_NETWORK_MAC, self._mac)}}
 
     @property
-    def should_poll(self) -> bool:
-        """No polling needed."""
-        return False
-
-    @callback
-    def async_on_demand_update(self):
-        """Update state."""
-        _LOGGER.info("in async_on_demand_update")
-        self.async_update_state()
-        self.async_write_ha_state()
-
-    async def async_added_to_hass(self):
-        """Register state update callback."""
-        _LOGGER.info("in async_added_to_hass")
-        self.async_update_state()
-        self.async_on_remove(
-            async_dispatcher_connect(
-                self.hass,
-                self._router.signal_device_update,
-                self.async_on_demand_update,
-            )
-        )
+    def extra_state_attributes(self) -> dict[str, Any]:
+        device = self._device
+        if device is None:
+            return {}
+        attrs = {
+            "interface": device.interface_tag,
+            "interface_type": device.interface_type,
+            "ssid": device.ssid,
+            "radio": device.radio,
+            "port": device.port,
+            "speed": device.speed,
+            "signal_strength": device.signal_strength,
+            "ipv6": str(device.ipv6) if device.ipv6 else None,
+            "device_type": device.device_type,
+            "vendor_class": device.dhcp_vendor_class,
+            "connected_since": device.connected_time.isoformat(),
+            "bytes_sent": device.bytes_sent,
+            "bytes_received": device.bytes_received,
+            "is_guest": device.is_guest,
+            "is_satellite": device.is_satellite,
+        }
+        return {k: v for k, v in attrs.items() if v is not None}

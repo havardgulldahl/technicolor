@@ -4,14 +4,16 @@
 
 # technicolor
 
-The Technicolor integration can connect Home Assistant to a Technicolor router that runs on Technicolor firmware.
+Home Assistant integration for routers running Technicolor/Vantiva firmware. It uses the local `technicolorgateway` library (`pytechnicolor`, https://github.com/havardgulldahl/techicolorgateway) and its data model.
 
-There is currently support for the following device types within Home Assistant:
+Provided entities:
 
-Presence Detection - The Technicolor platform offers presence detection by looking at connected devices to a Technicolor based router.
+- **Device tracker** - every host known to the gateway (wired, Wi-Fi, guest, satellite), with interface, SSID, signal strength, IPv6, traffic counters and more as attributes.
+- **Sensors** - CPU and memory usage, uptime, reboot cause, WAN IPv4/IPv6/gateway, DHCP lease expiry, number of connected devices and per-port Ethernet statistics.
+- **Binary sensors** - internet connectivity, next-hop/DNS ping checks, Wi-Fi and guest Wi-Fi enabled, UPnP and DMZ (the last two are disabled by default).
 
-It uses the https://pypi.org/project/pytechnicolor/ to retrieve devices
+All settings are read-only.
 
 # configuration
 
-Install as usual and then follow UI configuration to input your router IP address and credentials.
+Install as usual and then follow the UI configuration to enter the router IP address, port (default 80) and credentials. YAML configuration is no longer supported.

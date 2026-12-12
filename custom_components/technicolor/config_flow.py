@@ -1,67 +1,58 @@
 """Config flow to configure the Technicolor integration."""
+from __future__ import annotations
+
 import logging
+from typing import Any
 
 import voluptuous as vol
+from technicolorgateway import TechnicolorGateway
 
 from homeassistant import config_entries
-from .const import DOMAIN
-from homeassistant.const import (
-    CONF_HOST,
-    CONF_PASSWORD,
-    CONF_USERNAME,
-)
-from homeassistant.core import callback
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
+from homeassistant.data_entry_flow import FlowResult
 
-RESULT_UNKNOWN = "unknown"
-RESULT_SUCCESS = "success"
+from .const import DEFAULT_PORT, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _test_connection(data: dict[str, Any]) -> None:
+    gateway = TechnicolorGateway(
+        data[CONF_HOST], str(data[CONF_PORT]), data[CONF_USERNAME], data[CONF_PASSWORD]
+    )
+    gateway.authenticate()
+    gateway.logout()
 
 
 class TechnicolorFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow."""
 
     VERSION = 1
-    CONNECTION_CLASS = config_entries.CONN_CLASS_LOCAL_POLL
 
-    def __init__(self):
-        """Initialize Technicolor config flow."""
-        self._host = None
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = {CONF_PORT: DEFAULT_PORT, **user_input}
+            await self.async_set_unique_id(user_input[CONF_HOST])
+            self._abort_if_unique_id_configured()
+            try:
+                await self.hass.async_add_executor_job(_test_connection, user_input)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Connection test failed", exc_info=True)
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_create_entry(title=user_input[CONF_HOST], data=user_input)
 
-    @callback
-    def _show_setup_form(self, user_input=None, errors=None):
-        """Show the setup form to the user."""
-
-        if user_input is None:
-            user_input = {}
-
+        user_input = user_input or {}
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_HOST, default=user_input.get(CONF_HOST, "")): str,
+                    vol.Required(CONF_HOST, default=user_input.get(CONF_HOST, "192.168.1.1")): str,
+                    vol.Required(CONF_PORT, default=user_input.get(CONF_PORT, DEFAULT_PORT)): int,
                     vol.Required(CONF_USERNAME, default=user_input.get(CONF_USERNAME, "")): str,
                     vol.Required(CONF_PASSWORD): str,
                 }
             ),
-            errors=errors or {},
+            errors=errors,
         )
-
-    async def async_step_user(self, user_input=None):
-        """Handle a flow initiated by the user."""
-        if self._async_current_entries():
-            return self.async_abort(reason="single_instance_allowed")
-
-        if user_input is None:
-            return self._show_setup_form(user_input)
-
-        self._host = user_input[CONF_HOST]
-
-        return self.async_create_entry(
-            title=self._host,
-            data=user_input,
-        )
-
-    async def async_step_import(self, user_input=None):
-        """Import a config entry."""
-        return await self.async_step_user(user_input)

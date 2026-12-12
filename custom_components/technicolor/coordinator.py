@@ -1,0 +1,127 @@
+"""Data update coordinator for the Technicolor integration."""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Any
+
+from technicolorgateway import TechnicolorGateway
+from technicolorgateway.datamodels import (
+    DiagnosticsConnection,
+    DmzSettings,
+    FirewallSettings,
+    InternetStatus,
+    NetworkDevice,
+    NetworkPort,
+    SystemInfo,
+    WanServices,
+    WirelessSettings,
+)
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .const import DOMAIN, SCAN_INTERVAL, SETTINGS_EVERY_N_UPDATES
+
+_LOGGER = logging.getLogger(__name__)
+
+
+@dataclass
+class GatewayData:
+    """Everything read from the gateway in one update."""
+
+    devices: dict[str, NetworkDevice] = field(default_factory=dict)
+    system_info: SystemInfo | None = None
+    internet: InternetStatus | None = None
+    connection: DiagnosticsConnection | None = None
+    ports: dict[str, NetworkPort] = field(default_factory=dict)
+    wireless: WirelessSettings | None = None
+    guest_wireless: WirelessSettings | None = None
+    firewall: FirewallSettings | None = None
+    wan_services: WanServices | None = None
+    dmz: DmzSettings | None = None
+
+
+class TechnicolorCoordinator(DataUpdateCoordinator[GatewayData]):
+    """Poll a Technicolor gateway."""
+
+    config_entry: ConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} {entry.data[CONF_HOST]}",
+            update_interval=SCAN_INTERVAL,
+        )
+        self.api = TechnicolorGateway(
+            entry.data[CONF_HOST],
+            str(entry.data.get(CONF_PORT, 80)),
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
+        )
+        self._authenticated = False
+        self._updates = 0
+        self._settings = GatewayData()
+
+    async def _async_update_data(self) -> GatewayData:
+        try:
+            return await self.hass.async_add_executor_job(self._fetch)
+        except Exception as err:
+            self._authenticated = False
+            raise UpdateFailed(f"Error communicating with gateway: {err}") from err
+
+    def _optional(self, func, *args) -> Any:
+        """Call a getter whose page may be missing on some firmware."""
+        try:
+            return func(*args)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("%s failed: %s", func.__name__, err)
+            return None
+
+    def _fetch(self) -> GatewayData:
+        if not self._authenticated:
+            self.api.authenticate()
+            self._authenticated = True
+
+        api = self.api
+        data = GatewayData(
+            devices={
+                _mac(device): device for device in api.get_network_device_details()
+            }
+        )
+        data.system_info = self._optional(api.get_system_info_modal)
+        data.internet = self._optional(api.get_internet_modal)
+        data.connection = self._optional(api.get_diagnostics_connection_modal)
+        data.ports = {
+            port.name: port
+            for port in self._optional(api.get_diagnostics_network_modal) or []
+        }
+
+        if self._updates % SETTINGS_EVERY_N_UPDATES == 0:
+            s = self._settings
+            s.wireless = self._optional(api.get_wireless_modal)
+            s.guest_wireless = self._optional(api.get_wireless_modal, True)
+            s.firewall = self._optional(api.get_firewall_modal)
+            s.wan_services = self._optional(api.get_wanservices_modal)
+            s.dmz = self._optional(api.get_dmz_modal)
+        self._updates += 1
+
+        s = self._settings
+        data.wireless = s.wireless
+        data.guest_wireless = s.guest_wireless
+        data.firewall = s.firewall
+        data.wan_services = s.wan_services
+        data.dmz = s.dmz
+        return data
+
+    async def async_shutdown(self) -> None:
+        await super().async_shutdown()
+        await self.hass.async_add_executor_job(self._optional, self.api.logout)
+
+
+def _mac(device: NetworkDevice) -> str:
+    return str(device.mac_address).replace("-", ":").lower()

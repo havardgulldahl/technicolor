@@ -4,10 +4,71 @@
       "user": {
         "title": "Technicolor",
         "data": {
-          "host": "[%key:common::config_flow::data::host%]",
-          "username": "[%key:common::config_flow::data::username%]",
-          "password": "[%key:common::config_flow::data::password%]"
+          "host": "Host/IP",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password"
         }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect or authenticate"
+    },
+    "abort": {
+      "already_configured": "This gateway is already configured"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "internet": {
+        "name": "Internet"
+      },
+      "next_hop_ping": {
+        "name": "Next hop ping"
+      },
+      "dns_ping": {
+        "name": "DNS ping"
+      },
+      "wifi": {
+        "name": "Wi-Fi"
+      },
+      "guest_wifi": {
+        "name": "Guest Wi-Fi"
+      },
+      "upnp": {
+        "name": "UPnP"
+      },
+      "dmz": {
+        "name": "DMZ"
+      }
+    },
+    "sensor": {
+      "cpu_usage": {
+        "name": "CPU usage"
+      },
+      "memory_usage": {
+        "name": "Memory usage"
+      },
+      "uptime": {
+        "name": "Uptime"
+      },
+      "reboot_cause": {
+        "name": "Reboot cause"
+      },
+      "wan_ipv4": {
+        "name": "WAN IPv4 address"
+      },
+      "wan_ipv6": {
+        "name": "WAN IPv6 address"
+      },
+      "wan_gateway": {
+        "name": "WAN gateway"
+      },
+      "lease_expires": {
+        "name": "WAN lease expires"
+      },
+      "connected_devices": {
+        "name": "Connected devices"
       }
     }
   }
