@@ -13,7 +13,13 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    EntityCategory,
+    UnitOfInformation,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.util import dt as dt_util
@@ -37,11 +43,6 @@ def _percent(value: float | None) -> float | None:
     return round(value * 100, 1) if value is not None else None
 
 
-def _uptime(data: GatewayData) -> int | None:
-    info = data.system_info
-    return int(info.uptime.total_seconds()) if info and info.uptime else None
-
-
 def _str(value: Any) -> str | None:
     return str(value) if value is not None else None
 
@@ -62,18 +63,6 @@ SENSORS = (
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: _percent(d.system_info.memory_usage) if d.system_info else None,
-    ),
-    TechnicolorSensorDescription(
-        key="uptime",
-        translation_key="uptime",
-        device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        suggested_unit_of_measurement=UnitOfTime.DAYS,
-        suggested_display_precision=1,
-        state_class=SensorStateClass.MEASUREMENT,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
-        value_fn=_uptime,
     ),
     TechnicolorSensorDescription(
         key="reboot_cause",
@@ -175,26 +164,21 @@ class TechnicolorSensor(TechnicolorGatewayEntity, SensorEntity):
 
 
 class TechnicolorLastBootSensor(TechnicolorGatewayEntity, SensorEntity):
-    """Boot time, shown by Home Assistant as a relative time ("3 weeks ago")."""
+    """When the gateway last booted; Home Assistant ignores small drift."""
 
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_device_class = SensorDeviceClass.UPTIME
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "last_boot"
 
     def __init__(self, coordinator: TechnicolorCoordinator) -> None:
         super().__init__(coordinator, "last_boot")
-        self._boot: datetime | None = None
 
     @property
     def native_value(self) -> datetime | None:
         info = self.coordinator.data.system_info
         if info is None or info.uptime is None:
-            return self._boot
-        boot = dt_util.utcnow() - info.uptime
-        # Uptime is reported with limited precision; keep the value steady between polls
-        if self._boot is None or abs((boot - self._boot).total_seconds()) > 120:
-            self._boot = boot
-        return self._boot
+            return None
+        return dt_util.utcnow() - info.uptime
 
 
 class TechnicolorPortSensor(TechnicolorGatewayEntity, SensorEntity):
@@ -269,7 +253,7 @@ HOST_SENSORS = (
     TechnicolorHostSensorDescription(
         key="signal_strength", name="Signal strength",
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
-        native_unit_of_measurement="dBm",
+        native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.signal_strength,
     ),
@@ -298,14 +282,14 @@ HOST_SENSORS = (
     ),
     TechnicolorHostSensorDescription(
         key="bytes_sent", name="Bytes sent",
-        device_class=SensorDeviceClass.DATA_SIZE, native_unit_of_measurement="B",
+        device_class=SensorDeviceClass.DATA_SIZE, native_unit_of_measurement=UnitOfInformation.BYTES,
         state_class=SensorStateClass.TOTAL_INCREASING,
         entity_registry_enabled_default=False,
         value_fn=lambda d: d.bytes_sent,
     ),
     TechnicolorHostSensorDescription(
         key="bytes_received", name="Bytes received",
-        device_class=SensorDeviceClass.DATA_SIZE, native_unit_of_measurement="B",
+        device_class=SensorDeviceClass.DATA_SIZE, native_unit_of_measurement=UnitOfInformation.BYTES,
         state_class=SensorStateClass.TOTAL_INCREASING,
         entity_registry_enabled_default=False,
         value_fn=lambda d: d.bytes_received,

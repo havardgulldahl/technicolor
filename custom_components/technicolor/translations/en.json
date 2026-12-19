@@ -49,9 +49,6 @@
       "memory_usage": {
         "name": "Memory usage"
       },
-      "uptime": {
-        "name": "Uptime"
-      },
       "reboot_cause": {
         "name": "Reboot cause"
       },
