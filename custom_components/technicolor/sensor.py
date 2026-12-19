@@ -14,8 +14,11 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from technicolorgateway.datamodels import NetworkDevice
 
 from .const import DOMAIN
 from .coordinator import GatewayData, TechnicolorCoordinator
@@ -133,6 +136,22 @@ async def async_setup_entry(
         entities.append(TechnicolorPortSensor(coordinator, name, "speed"))
     async_add_entities(entities)
 
+    tracked: set[str] = set()
+
+    @callback
+    def add_hosts() -> None:
+        new = []
+        for mac in coordinator.data.devices:
+            if mac in tracked:
+                continue
+            tracked.add(mac)
+            new.extend(TechnicolorHostSensor(coordinator, mac, d) for d in HOST_SENSORS)
+        if new:
+            async_add_entities(new)
+
+    entry.async_on_unload(coordinator.async_add_listener(add_hosts))
+    add_hosts()
+
 
 class TechnicolorSensor(TechnicolorGatewayEntity, SensorEntity):
     entity_description: TechnicolorSensorDescription
@@ -168,3 +187,131 @@ class TechnicolorPortSensor(TechnicolorGatewayEntity, SensorEntity):
     def native_value(self) -> str | None:
         port = self.coordinator.data.ports.get(self._port)
         return getattr(port, self._attr) if port else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class TechnicolorHostSensorDescription(SensorEntityDescription):
+    """Describes a sensor for one host on the gateway."""
+
+    value_fn: Callable[[NetworkDevice], Any]
+
+
+def _band(d: NetworkDevice) -> str | None:
+    return (
+        "2.4 GHz" if d.is_24ghz else "5 GHz" if d.is_5ghz else "6 GHz" if d.is_6ghz else None
+    )
+
+
+def _network(d: NetworkDevice) -> str:
+    if d.is_ethernet:
+        return "Ethernet"
+    return "Guest" if d.is_guest else "Main"
+
+
+def _access_point(d: NetworkDevice) -> str | None:
+    if d.is_ethernet:
+        return None
+    return "Satellite" if d.is_satellite else d.l2_interface or d.radio
+
+
+HOST_SENSORS = (
+    TechnicolorHostSensorDescription(
+        key="ip", name="IP address", icon="mdi:ip-network",
+        value_fn=lambda d: _str(d.ip_address),
+    ),
+    TechnicolorHostSensorDescription(
+        key="ipv6", name="IPv6 address", icon="mdi:ip-network",
+        entity_registry_enabled_default=False,
+        value_fn=lambda d: _str(d.ipv6),
+    ),
+    TechnicolorHostSensorDescription(
+        key="network", name="Network", icon="mdi:lan",
+        value_fn=_network,
+    ),
+    TechnicolorHostSensorDescription(
+        key="connection", name="Connection", icon="mdi:connection",
+        value_fn=lambda d: d.interface_type or d.interface_tag,
+    ),
+    TechnicolorHostSensorDescription(
+        key="band", name="Band", icon="mdi:wifi", value_fn=_band,
+    ),
+    TechnicolorHostSensorDescription(
+        key="ssid", name="SSID", icon="mdi:wifi", value_fn=lambda d: d.ssid,
+    ),
+    TechnicolorHostSensorDescription(
+        key="access_point", name="Access point", icon="mdi:access-point",
+        value_fn=_access_point,
+    ),
+    TechnicolorHostSensorDescription(
+        key="signal_strength", name="Signal strength",
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        native_unit_of_measurement="dBm",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.signal_strength,
+    ),
+    TechnicolorHostSensorDescription(
+        key="link_speed", name="Link speed", icon="mdi:speedometer",
+        value_fn=lambda d: d.speed,
+    ),
+    TechnicolorHostSensorDescription(
+        key="dhcp_lease_type", name="DHCP lease type", icon="mdi:clock-outline",
+        value_fn=lambda d: d.lease_type,
+    ),
+    TechnicolorHostSensorDescription(
+        key="dhcp_lease_remaining", name="DHCP lease remaining",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        value_fn=lambda d: d.lease_time_remaining,
+    ),
+    TechnicolorHostSensorDescription(
+        key="dhcp_vendor_class", name="DHCP vendor class", icon="mdi:tag",
+        value_fn=lambda d: d.dhcp_vendor_class,
+    ),
+    TechnicolorHostSensorDescription(
+        key="connected_since", name="Connected since",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: _local(d.connected_time),
+    ),
+    TechnicolorHostSensorDescription(
+        key="bytes_sent", name="Bytes sent",
+        device_class=SensorDeviceClass.DATA_SIZE, native_unit_of_measurement="B",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_registry_enabled_default=False,
+        value_fn=lambda d: d.bytes_sent,
+    ),
+    TechnicolorHostSensorDescription(
+        key="bytes_received", name="Bytes received",
+        device_class=SensorDeviceClass.DATA_SIZE, native_unit_of_measurement="B",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_registry_enabled_default=False,
+        value_fn=lambda d: d.bytes_received,
+    ),
+)
+
+
+class TechnicolorHostSensor(CoordinatorEntity[TechnicolorCoordinator], SensorEntity):
+    """A diagnostic value of one host, shown on that host's device page."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    entity_description: TechnicolorHostSensorDescription
+
+    def __init__(
+        self,
+        coordinator: TechnicolorCoordinator,
+        mac: str,
+        description: TechnicolorHostSensorDescription,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._mac = mac
+        self._attr_unique_id = f"{mac}-{description.key}"
+        self._attr_device_info = DeviceInfo(
+            connections={(CONNECTION_NETWORK_MAC, mac)},
+            via_device=(DOMAIN, coordinator.config_entry.entry_id),
+        )
+
+    @property
+    def native_value(self) -> Any:
+        device = self.coordinator.data.devices.get(self._mac)
+        return self.entity_description.value_fn(device) if device else None
