@@ -27,9 +27,12 @@ async def async_setup_entry(
 
     @callback
     def add_new() -> None:
+        nodes = set(coordinator.data.access_points.values())
         new = [
             TechnicolorDeviceScanner(coordinator, mac)
-            for mac in coordinator.data.devices
+            for mac in sorted(
+                coordinator.data.devices, key=lambda m: (m not in nodes, m)
+            )
             if mac not in tracked
         ]
         tracked.update(entity.mac_address for entity in new)
@@ -38,6 +41,11 @@ async def async_setup_entry(
 
     entry.async_on_unload(coordinator.async_add_listener(add_new))
     add_new()
+
+
+def tracked_macs(coordinator: TechnicolorCoordinator) -> set[str]:
+    """MACs of hosts whose device entry has been created already."""
+    return coordinator.registered_hosts
 
 
 class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], ScannerEntity):
@@ -49,6 +57,7 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
         super().__init__(coordinator)
         self._mac = mac
         self._attr_unique_id = mac
+        coordinator.registered_hosts.add(mac)
 
     @property
     def _device(self) -> NetworkDevice | None:
@@ -87,9 +96,16 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
     @property
     def device_info(self) -> DeviceInfo:
         device = self._device
+        data = self.coordinator.data
+        node = data.access_points.get(self._mac)
         info = DeviceInfo(
             connections={(CONNECTION_NETWORK_MAC, self._mac)},
-            via_device=(DOMAIN, self.coordinator.config_entry.entry_id),
+            identifiers={(DOMAIN, self._mac)},
+            via_device=(
+                (DOMAIN, node)
+                if node in tracked_macs(self.coordinator)
+                else (DOMAIN, self.coordinator.config_entry.entry_id)
+            ),
         )
         if device is not None:
             info["name"] = self.name

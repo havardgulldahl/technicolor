@@ -146,6 +146,7 @@ async def async_setup_entry(
                 continue
             tracked.add(mac)
             new.extend(TechnicolorHostSensor(coordinator, mac, d) for d in HOST_SENSORS)
+            new.append(TechnicolorAccessPointSensor(coordinator, mac))
         if new:
             async_add_entities(new)
 
@@ -208,10 +209,6 @@ def _network(d: NetworkDevice) -> str:
     return "Guest" if d.is_guest else "Main"
 
 
-def _access_point(d: NetworkDevice) -> str | None:
-    if d.is_ethernet:
-        return None
-    return "Satellite" if d.is_satellite else d.l2_interface or d.radio
 
 
 HOST_SENSORS = (
@@ -239,8 +236,8 @@ HOST_SENSORS = (
         key="ssid", name="SSID", icon="mdi:wifi", value_fn=lambda d: d.ssid,
     ),
     TechnicolorHostSensorDescription(
-        key="access_point", name="Access point", icon="mdi:access-point",
-        value_fn=_access_point,
+        key="wifi_interface", name="Wi-Fi interface", icon="mdi:access-point",
+        value_fn=lambda d: None if d.is_ethernet else d.l2_interface,
     ),
     TechnicolorHostSensorDescription(
         key="signal_strength", name="Signal strength",
@@ -287,6 +284,40 @@ HOST_SENSORS = (
         value_fn=lambda d: d.bytes_received,
     ),
 )
+
+
+class TechnicolorAccessPointSensor(CoordinatorEntity[TechnicolorCoordinator], SensorEntity):
+    """Which access point (gateway or mesh node) a Wi-Fi host is attached to."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Access point"
+    _attr_icon = "mdi:access-point-network"
+
+    def __init__(self, coordinator: TechnicolorCoordinator, mac: str) -> None:
+        super().__init__(coordinator)
+        self._mac = mac
+        self._attr_unique_id = f"{mac}-access_point"
+        self._attr_device_info = DeviceInfo(
+            connections={(CONNECTION_NETWORK_MAC, mac)},
+            via_device=(DOMAIN, coordinator.config_entry.entry_id),
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        data = self.coordinator.data
+        device = data.devices.get(self._mac)
+        if device is None or device.is_ethernet:
+            return None
+        node = data.devices.get(data.access_points.get(self._mac, ""))
+        if node is not None:
+            return node.friendly_name or node.host_name
+        return "Gateway"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        node = self.coordinator.data.access_points.get(self._mac)
+        return {"access_point_mac": node} if node else {}
 
 
 class TechnicolorHostSensor(CoordinatorEntity[TechnicolorCoordinator], SensorEntity):

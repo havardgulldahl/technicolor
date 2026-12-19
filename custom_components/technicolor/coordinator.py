@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -33,6 +34,8 @@ class GatewayData:
     """Everything read from the gateway in one update."""
 
     devices: dict[str, NetworkDevice] = field(default_factory=dict)
+    # client MAC -> MAC of the mesh node it is attached to (gateway-attached clients are absent)
+    access_points: dict[str, str] = field(default_factory=dict)
     system_info: SystemInfo | None = None
     internet: InternetStatus | None = None
     connection: DiagnosticsConnection | None = None
@@ -65,6 +68,7 @@ class TechnicolorCoordinator(DataUpdateCoordinator[GatewayData]):
         )
         self._authenticated = False
         self._updates = 0
+        self.registered_hosts: set[str] = set()
         self._settings = GatewayData()
 
     async def _async_update_data(self) -> GatewayData:
@@ -93,6 +97,7 @@ class TechnicolorCoordinator(DataUpdateCoordinator[GatewayData]):
                 _mac(device): device for device in api.get_network_device_details()
             }
         )
+        data.access_points = _access_points(data.devices)
         data.system_info = self._optional(api.get_system_info_modal)
         data.internet = self._optional(api.get_internet_modal)
         data.connection = self._optional(api.get_diagnostics_connection_modal)
@@ -125,3 +130,26 @@ class TechnicolorCoordinator(DataUpdateCoordinator[GatewayData]):
 
 def _mac(device: NetworkDevice) -> str:
     return str(device.mac_address).replace("-", ":").lower()
+
+
+_WDS = re.compile(r"^wds\d+\.\d+\.(\d+)\.\d+$")
+
+
+def _access_points(devices: dict[str, NetworkDevice]) -> dict[str, str]:
+    """Map clients to the mesh node they use.
+
+    The gateway reports no AP MAC. Clients behind a node show up on a WDS
+    interface ``wdsX.Y.<node>.<vlan>``, and the node itself (a "satellite")
+    appears as a host on the same ``<node>`` index.
+    """
+    nodes: dict[str, str] = {}
+    for mac, device in devices.items():
+        match = _WDS.match(device.l2_interface or "")
+        if device.is_satellite and match:
+            nodes[match.group(1)] = mac
+    result = {}
+    for mac, device in devices.items():
+        match = _WDS.match(device.l2_interface or "")
+        if match and match.group(1) in nodes and nodes[match.group(1)] != mac:
+            result[mac] = nodes[match.group(1)]
+    return result
