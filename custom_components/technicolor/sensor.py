@@ -16,6 +16,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from technicolorgateway.datamodels import NetworkDevice
@@ -67,8 +68,11 @@ SENSORS = (
         translation_key="uptime",
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_unit_of_measurement=UnitOfTime.DAYS,
+        suggested_display_precision=1,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=_uptime,
     ),
     TechnicolorSensorDescription(
@@ -116,8 +120,6 @@ SENSORS = (
 
 
 def _local(value: datetime | None) -> datetime | None:
-    from homeassistant.util import dt as dt_util
-
     return value.replace(tzinfo=dt_util.get_default_time_zone()) if value else None
 
 
@@ -134,6 +136,8 @@ async def async_setup_entry(
         entities.append(TechnicolorPortSensor(coordinator, name, "rx_bytes"))
         entities.append(TechnicolorPortSensor(coordinator, name, "tx_bytes"))
         entities.append(TechnicolorPortSensor(coordinator, name, "speed"))
+    if coordinator.data.system_info and coordinator.data.system_info.uptime:
+        entities.append(TechnicolorLastBootSensor(coordinator))
     async_add_entities(entities)
 
     tracked: set[str] = set()
@@ -168,6 +172,29 @@ class TechnicolorSensor(TechnicolorGatewayEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         return self.entity_description.value_fn(self.coordinator.data)
+
+
+class TechnicolorLastBootSensor(TechnicolorGatewayEntity, SensorEntity):
+    """Boot time, shown by Home Assistant as a relative time ("3 weeks ago")."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "last_boot"
+
+    def __init__(self, coordinator: TechnicolorCoordinator) -> None:
+        super().__init__(coordinator, "last_boot")
+        self._boot: datetime | None = None
+
+    @property
+    def native_value(self) -> datetime | None:
+        info = self.coordinator.data.system_info
+        if info is None or info.uptime is None:
+            return self._boot
+        boot = dt_util.utcnow() - info.uptime
+        # Uptime is reported with limited precision; keep the value steady between polls
+        if self._boot is None or abs((boot - self._boot).total_seconds()) > 120:
+            self._boot = boot
+        return self._boot
 
 
 class TechnicolorPortSensor(TechnicolorGatewayEntity, SensorEntity):
