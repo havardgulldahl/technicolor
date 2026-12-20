@@ -15,7 +15,6 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     PERCENTAGE,
-    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     UnitOfDataRate,
     UnitOfInformation,
@@ -257,13 +256,6 @@ HOST_SENSORS = (
     ),
     TechnicolorHostSensorDescription(
         key="ssid", name="SSID", icon="mdi:wifi", value_fn=lambda d: d.ssid,
-    ),
-    TechnicolorHostSensorDescription(
-        key="signal_strength", name="Signal strength",
-        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
-        native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: d.signal_strength,
     ),
     TechnicolorHostSensorDescription(
         key="link_speed", name="Link speed",
