@@ -23,6 +23,7 @@ from .entity import TechnicolorGatewayEntity
 class TechnicolorBinarySensorDescription(BinarySensorEntityDescription):
     """Describes a gateway binary sensor."""
 
+    section: str
     value_fn: Callable[[GatewayData], bool | None]
 
 
@@ -37,6 +38,7 @@ def _attr(section: str, attr: str) -> Callable[[GatewayData], bool | None]:
 BINARY_SENSORS = (
     TechnicolorBinarySensorDescription(
         key="internet",
+        section="internet",
         translation_key="internet",
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         value_fn=lambda d: (
@@ -47,6 +49,7 @@ BINARY_SENSORS = (
     ),
     TechnicolorBinarySensorDescription(
         key="next_hop_ping",
+        section="connection",
         translation_key="next_hop_ping",
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -54,6 +57,7 @@ BINARY_SENSORS = (
     ),
     TechnicolorBinarySensorDescription(
         key="dns_ping",
+        section="connection",
         translation_key="dns_ping",
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -61,18 +65,21 @@ BINARY_SENSORS = (
     ),
     TechnicolorBinarySensorDescription(
         key="wifi",
+        section="wireless",
         translation_key="wifi",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_attr("wireless", "enabled"),
     ),
     TechnicolorBinarySensorDescription(
         key="guest_wifi",
+        section="guest_wireless",
         translation_key="guest_wifi",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_attr("guest_wireless", "enabled"),
     ),
     TechnicolorBinarySensorDescription(
         key="upnp",
+        section="wan_services",
         translation_key="upnp",
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
@@ -80,6 +87,7 @@ BINARY_SENSORS = (
     ),
     TechnicolorBinarySensorDescription(
         key="dmz",
+        section="dmz",
         translation_key="dmz",
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
@@ -95,7 +103,7 @@ async def async_setup_entry(
     async_add_entities(
         TechnicolorBinarySensor(coordinator, description)
         for description in BINARY_SENSORS
-        if description.value_fn(coordinator.data) is not None
+        if getattr(coordinator.data, description.section) is not None
     )
 
 
