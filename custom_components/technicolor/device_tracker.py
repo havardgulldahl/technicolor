@@ -14,7 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import TechnicolorCoordinator, last_seen
+from .coordinator import TechnicolorCoordinator, is_infrastructure, last_seen
 
 DEFAULT_DEVICE_NAME = "Unknown device"
 
@@ -42,10 +42,14 @@ async def async_setup_entry(
 
     # Re-enable trackers that an earlier version created disabled
     registry = er.async_get(hass)
+    infrastructure = {
+        mac for mac in coordinator.data.devices if is_infrastructure(coordinator, mac)
+    }
     for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
         if (
             reg.domain == "device_tracker"
             and reg.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            and reg.unique_id not in infrastructure
         ):
             registry.async_update_entity(reg.entity_id, disabled_by=None)
 
@@ -72,6 +76,10 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
         self._mac = mac
         self._attr_unique_id = mac
         coordinator.registered_hosts.add(mac)
+        # Mesh nodes and the gateway still get a device, but no tracker by default
+        self._attr_entity_registry_enabled_default = not is_infrastructure(
+            coordinator, mac
+        )
 
     @property
     def _device(self) -> NetworkDevice | None:

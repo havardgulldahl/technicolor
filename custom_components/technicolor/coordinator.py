@@ -136,7 +136,7 @@ class TechnicolorCoordinator(DataUpdateCoordinator[GatewayData]):
 
 
 def _mac(device: NetworkDevice) -> str:
-    return str(device.mac_address).replace("-", ":").lower()
+    return _norm(device.mac_address)
 
 
 _WDS = re.compile(r"^wds\d+\.\d+\.(\d+)\.\d+$")
@@ -170,3 +170,19 @@ def last_seen(coordinator: TechnicolorCoordinator, mac: str) -> datetime | None:
     if device is None or device.connected_time.year < 2000:
         return None
     return device.connected_time.replace(tzinfo=dt_util.get_default_time_zone())
+
+
+def is_infrastructure(coordinator: TechnicolorCoordinator, mac: str) -> bool:
+    """True for the gateway itself and mesh nodes, which aren't presence targets."""
+    data = coordinator.data
+    device = data.devices.get(mac)
+    if device is not None and device.is_satellite:
+        return True
+    if mac in data.access_points.values():
+        return True
+    info = data.system_info
+    return bool(info and info.mac_address and _norm(info.mac_address) == mac)
+
+
+def _norm(mac: object) -> str:
+    return str(mac).replace("-", ":").lower()
