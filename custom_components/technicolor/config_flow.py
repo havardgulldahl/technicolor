@@ -16,12 +16,24 @@ from .const import DEFAULT_PORT, DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 
-def _test_connection(data: dict[str, Any]) -> None:
+def gateway_title(info: Any, host: str) -> str:
+    """E.g. "Telia F1 (192.168.1.1)"."""
+    name = getattr(info, "product_name", None)
+    return f"{name} ({host})" if name else host
+
+
+def _test_connection(data: dict[str, Any]) -> str:
+    """Log in and return a title built from the gateway's model name."""
     gateway = TechnicolorGateway(
         data[CONF_HOST], str(data[CONF_PORT]), data[CONF_USERNAME], data[CONF_PASSWORD]
     )
     gateway.authenticate()
-    gateway.logout()
+    try:
+        return gateway_title(gateway.get_system_info_modal(), data[CONF_HOST])
+    except Exception:  # noqa: BLE001
+        return data[CONF_HOST]
+    finally:
+        gateway.logout()
 
 
 class TechnicolorFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
@@ -36,12 +48,14 @@ class TechnicolorFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(user_input[CONF_HOST])
             self._abort_if_unique_id_configured()
             try:
-                await self.hass.async_add_executor_job(_test_connection, user_input)
+                title = await self.hass.async_add_executor_job(
+                    _test_connection, user_input
+                )
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Connection test failed", exc_info=True)
                 errors["base"] = "cannot_connect"
             else:
-                return self.async_create_entry(title=user_input[CONF_HOST], data=user_input)
+                return self.async_create_entry(title=title, data=user_input)
 
         user_input = user_input or {}
         return self.async_show_form(
