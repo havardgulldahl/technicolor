@@ -8,6 +8,7 @@ from technicolorgateway.datamodels import NetworkDevice
 from homeassistant.components.device_tracker import ScannerEntity, SourceType
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -39,6 +40,15 @@ async def async_setup_entry(
         if new:
             async_add_entities(new)
 
+    # Re-enable trackers that an earlier version created disabled
+    registry = er.async_get(hass)
+    for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (
+            reg.domain == "device_tracker"
+            and reg.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        ):
+            registry.async_update_entity(reg.entity_id, disabled_by=None)
+
     entry.async_on_unload(coordinator.async_add_listener(add_new))
     add_new()
 
@@ -52,6 +62,10 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
     """A host known to the gateway (wired or Wi-Fi)."""
 
     _attr_source_type = SourceType.ROUTER
+    # ScannerEntity defaults to disabled (most scanned clients aren't worth
+    # tracking) and BaseTrackerEntity to diagnostic; here presence is the point
+    _attr_entity_registry_enabled_default = True
+    _attr_entity_category = None
 
     def __init__(self, coordinator: TechnicolorCoordinator, mac: str) -> None:
         super().__init__(coordinator)
