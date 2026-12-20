@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from technicolorgateway import TechnicolorGateway
@@ -22,6 +23,7 @@ from technicolorgateway.datamodels import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DOMAIN, SCAN_INTERVAL, SETTINGS_EVERY_N_UPDATES
@@ -69,6 +71,7 @@ class TechnicolorCoordinator(DataUpdateCoordinator[GatewayData]):
         self._authenticated = False
         self._updates = 0
         self.registered_hosts: set[str] = set()
+        self.last_seen: dict[str, datetime] = {}
         self._settings = GatewayData()
 
     async def _async_update_data(self) -> GatewayData:
@@ -98,6 +101,10 @@ class TechnicolorCoordinator(DataUpdateCoordinator[GatewayData]):
             }
         )
         data.access_points = _access_points(data.devices)
+        now = dt_util.utcnow()
+        for mac, device in data.devices.items():
+            if device.state == "1":
+                self.last_seen[mac] = now
         data.system_info = self._optional(api.get_system_info_modal)
         data.internet = self._optional(api.get_internet_modal)
         data.connection = self._optional(api.get_diagnostics_connection_modal)
@@ -153,3 +160,13 @@ def _access_points(devices: dict[str, NetworkDevice]) -> dict[str, str]:
         if match and match.group(1) in nodes and nodes[match.group(1)] != mac:
             result[mac] = nodes[match.group(1)]
     return result
+
+
+def last_seen(coordinator: TechnicolorCoordinator, mac: str) -> datetime | None:
+    """When an offline host was last online: our own record, else the gateway's."""
+    if mac in coordinator.last_seen:
+        return coordinator.last_seen[mac]
+    device = coordinator.data.devices.get(mac)
+    if device is None or device.connected_time.year < 2000:
+        return None
+    return device.connected_time.replace(tzinfo=dt_util.get_default_time_zone())

@@ -28,7 +28,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from technicolorgateway.datamodels import NetworkDevice
 
 from .const import DOMAIN
-from .coordinator import GatewayData, TechnicolorCoordinator
+from .coordinator import GatewayData, TechnicolorCoordinator, last_seen
 from .entity import TechnicolorGatewayEntity
 
 
@@ -130,12 +130,20 @@ async def async_setup_entry(
     async_add_entities(entities)
 
     tracked: set[str] = set()
+    last_seen_added: set[str] = set()
 
     @callback
     def add_hosts() -> None:
         new = []
-        for mac in coordinator.data.devices:
+        for mac, device in coordinator.data.devices.items():
+            if mac not in last_seen_added:
+                last_seen_added.add(mac)
+                new.append(TechnicolorLastSeenSensor(coordinator, mac))
             if mac in tracked:
+                continue
+            # Offline hosts without an address are usually ghost entries; only
+            # create their detail sensors once they have actually been online
+            if device.state != "1":
                 continue
             tracked.add(mac)
             new.extend(TechnicolorHostSensor(coordinator, mac, d) for d in HOST_SENSORS)
@@ -297,6 +305,41 @@ HOST_SENSORS = (
 )
 
 
+def _online(coordinator: TechnicolorCoordinator, mac: str) -> bool:
+    device = coordinator.data.devices.get(mac)
+    return device is not None and device.state == "1"
+
+
+class TechnicolorLastSeenSensor(CoordinatorEntity[TechnicolorCoordinator], SensorEntity):
+    """When a host was last online; only available while it is offline."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_name = "Last seen"
+
+    def __init__(self, coordinator: TechnicolorCoordinator, mac: str) -> None:
+        super().__init__(coordinator)
+        self._mac = mac
+        self._attr_unique_id = f"{mac}-last_seen"
+        self._attr_device_info = DeviceInfo(
+            connections={(CONNECTION_NETWORK_MAC, mac)},
+            via_device=(DOMAIN, coordinator.config_entry.entry_id),
+        )
+
+    @property
+    def available(self) -> bool:
+        return (
+            super().available
+            and not _online(self.coordinator, self._mac)
+            and last_seen(self.coordinator, self._mac) is not None
+        )
+
+    @property
+    def native_value(self) -> datetime | None:
+        return last_seen(self.coordinator, self._mac)
+
+
 class TechnicolorAccessPointSensor(CoordinatorEntity[TechnicolorCoordinator], SensorEntity):
     """Which access point (gateway or mesh node) a Wi-Fi host is attached to."""
 
@@ -313,6 +356,10 @@ class TechnicolorAccessPointSensor(CoordinatorEntity[TechnicolorCoordinator], Se
             connections={(CONNECTION_NETWORK_MAC, mac)},
             via_device=(DOMAIN, coordinator.config_entry.entry_id),
         )
+
+    @property
+    def available(self) -> bool:
+        return super().available and _online(self.coordinator, self._mac)
 
     @property
     def native_value(self) -> str | None:
@@ -352,6 +399,10 @@ class TechnicolorHostSensor(CoordinatorEntity[TechnicolorCoordinator], SensorEnt
             connections={(CONNECTION_NETWORK_MAC, mac)},
             via_device=(DOMAIN, coordinator.config_entry.entry_id),
         )
+
+    @property
+    def available(self) -> bool:
+        return super().available and _online(self.coordinator, self._mac)
 
     @property
     def native_value(self) -> Any:

@@ -13,7 +13,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import TechnicolorCoordinator
+from .coordinator import TechnicolorCoordinator, last_seen
 
 DEFAULT_DEVICE_NAME = "Unknown device"
 
@@ -156,6 +156,11 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
             "bytes_received": device.bytes_received,
             "packets_sent": device.pkts_sent,
             "packets_received": device.pkts_received,
+            "last_seen": (
+                seen.isoformat()
+                if device.state != "1" and (seen := last_seen(self.coordinator, self._mac))
+                else None
+            ),
             "is_guest": device.is_guest,
             "is_satellite": device.is_satellite,
         }
