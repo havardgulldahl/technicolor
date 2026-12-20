@@ -17,6 +17,7 @@ from homeassistant.const import (
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
+    UnitOfDataRate,
     UnitOfInformation,
     UnitOfTime,
 )
@@ -41,6 +42,13 @@ class TechnicolorSensorDescription(SensorEntityDescription):
 
 def _percent(value: float | None) -> float | None:
     return round(value * 100, 1) if value is not None else None
+
+
+def _number(value: str | None) -> float | None:
+    try:
+        return float(value) if value else None
+    except ValueError:
+        return None
 
 
 def _str(value: Any) -> str | None:
@@ -251,10 +259,6 @@ HOST_SENSORS = (
         key="ssid", name="SSID", icon="mdi:wifi", value_fn=lambda d: d.ssid,
     ),
     TechnicolorHostSensorDescription(
-        key="wifi_interface", name="Wi-Fi interface", icon="mdi:access-point",
-        value_fn=lambda d: None if d.is_ethernet else d.l2_interface,
-    ),
-    TechnicolorHostSensorDescription(
         key="signal_strength", name="Signal strength",
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
         native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
@@ -262,12 +266,11 @@ HOST_SENSORS = (
         value_fn=lambda d: d.signal_strength,
     ),
     TechnicolorHostSensorDescription(
-        key="link_speed", name="Link speed", icon="mdi:speedometer",
-        value_fn=lambda d: d.speed,
-    ),
-    TechnicolorHostSensorDescription(
-        key="dhcp_lease_type", name="DHCP lease type", icon="mdi:clock-outline",
-        value_fn=lambda d: d.lease_type,
+        key="link_speed", name="Link speed",
+        device_class=SensorDeviceClass.DATA_RATE,
+        native_unit_of_measurement=UnitOfDataRate.MEGABITS_PER_SECOND,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: _number(d.speed),
     ),
     TechnicolorHostSensorDescription(
         key="dhcp_lease_remaining", name="DHCP lease remaining",
