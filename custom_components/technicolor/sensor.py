@@ -21,6 +21,7 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -136,16 +137,29 @@ async def async_setup_entry(
         entities.append(TechnicolorLastBootSensor(coordinator))
     async_add_entities(entities)
 
+    registry = er.async_get(hass)
     tracked: set[str] = set()
-    last_seen_added: set[str] = set()
+    last_seen_sensors: dict[str, TechnicolorLastSeenSensor] = {}
 
     @callback
     def add_hosts() -> None:
         new = []
         for mac, device in coordinator.data.devices.items():
-            if mac not in last_seen_added:
-                last_seen_added.add(mac)
-                new.append(TechnicolorLastSeenSensor(coordinator, mac))
+            # "Last seen" only exists while a host is offline and has a time
+            sensor = last_seen_sensors.get(mac)
+            if device.state == "1":
+                # also clears entries left by earlier runs or versions
+                stale = registry.async_get_entity_id("sensor", DOMAIN, f"{mac}-last_seen")
+                if sensor is None and stale:
+                    registry.async_remove(stale)
+                if sensor is not None:
+                    del last_seen_sensors[mac]
+                    hass.async_create_task(sensor.async_remove(force_remove=True))
+            elif sensor is None and last_seen(coordinator, mac) is not None:
+                sensor = last_seen_sensors[mac] = TechnicolorLastSeenSensor(
+                    coordinator, mac
+                )
+                new.append(sensor)
             if mac in tracked:
                 continue
             # Offline hosts without an address are usually ghost entries; only
@@ -302,7 +316,7 @@ def _online(coordinator: TechnicolorCoordinator, mac: str) -> bool:
 
 
 class TechnicolorLastSeenSensor(CoordinatorEntity[TechnicolorCoordinator], SensorEntity):
-    """When a host was last online; only available while it is offline."""
+    """When a host was last online; exists only while the host is offline."""
 
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -316,14 +330,6 @@ class TechnicolorLastSeenSensor(CoordinatorEntity[TechnicolorCoordinator], Senso
         self._attr_device_info = DeviceInfo(
             connections={(CONNECTION_NETWORK_MAC, mac)},
             via_device=(DOMAIN, coordinator.config_entry.entry_id),
-        )
-
-    @property
-    def available(self) -> bool:
-        return (
-            super().available
-            and not _online(self.coordinator, self._mac)
-            and last_seen(self.coordinator, self._mac) is not None
         )
 
     @property
