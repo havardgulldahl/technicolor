@@ -223,11 +223,7 @@ def _band(d: NetworkDevice) -> str | None:
 
 
 def _network(d: NetworkDevice) -> str:
-    if d.is_ethernet:
-        return "Ethernet"
     return "Guest" if d.is_guest else "Main"
-
-
 
 
 HOST_SENSORS = (
