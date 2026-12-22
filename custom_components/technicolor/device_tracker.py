@@ -98,7 +98,10 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
         device = self._device
         if device is None:
             return DEFAULT_DEVICE_NAME
-        return device.friendly_name or device.host_name or DEFAULT_DEVICE_NAME
+        if device.friendly_name or device.host_name:
+            return device.friendly_name or device.host_name
+        vendor = vendor_for_mac(self._mac)
+        return f"{vendor} device" if vendor else DEFAULT_DEVICE_NAME
 
     @property
     def is_connected(self) -> bool:
