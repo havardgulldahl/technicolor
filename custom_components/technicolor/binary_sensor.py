@@ -51,6 +51,9 @@ BINARY_SENSORS = (
         key="next_hop_ping",
         section="connection",
         translation_key="next_hop_ping",
+        # The gateway runs these tests asynchronously, so the page mostly shows
+        # "Ongoing" or a misleading failure; off until the library can run them
+        entity_registry_enabled_default=False,
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_attr("connection", "next_hop_ping"),
@@ -59,6 +62,9 @@ BINARY_SENSORS = (
         key="dns_ping",
         section="connection",
         translation_key="dns_ping",
+        # The gateway runs these tests asynchronously, so the page mostly shows
+        # "Ongoing" or a misleading failure; off until the library can run them
+        entity_registry_enabled_default=False,
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_attr("connection", "first_dns_server_ping"),
