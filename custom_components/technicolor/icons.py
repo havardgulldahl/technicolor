@@ -77,15 +77,19 @@ def registry_device_info(
     hass: HomeAssistant, mac: str, own_entry_id: str
 ) -> tuple[str | None, str | None, str | None]:
     """Manufacturer, model and icon from another integration's device with this MAC."""
-    device = dr.async_get(hass).async_get_device(
-        connections={(CONNECTION_NETWORK_MAC, mac)}
-    )
-    if device is None:
+    others = [
+        device
+        for device in dr.async_get(hass).async_get_devices(
+            connections={(CONNECTION_NETWORK_MAC, mac)}
+        )
+        if device.config_entry_id != own_entry_id
+    ]
+    if not others:
         return None, None, None
+    device = others[0]
     domains = {
         entry.domain
         for entry in er.async_entries_for_device(er.async_get(hass), device.id)
-        if entry.config_entry_id != own_entry_id
     }
     icon = next((i for d, i in _KIND_ICONS.items() if d in domains), None)
     return device.manufacturer, device.model, icon

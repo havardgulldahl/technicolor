@@ -30,7 +30,7 @@ from technicolorgateway.datamodels import NetworkDevice
 
 from .const import DOMAIN
 from .coordinator import GatewayData, TechnicolorCoordinator, last_seen
-from .entity import TechnicolorGatewayEntity
+from .entity import TechnicolorGatewayEntity, via_device_id
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -329,7 +329,7 @@ class TechnicolorLastSeenSensor(CoordinatorEntity[TechnicolorCoordinator], Senso
         self._attr_unique_id = f"{mac}-last_seen"
         self._attr_device_info = DeviceInfo(
             connections={(CONNECTION_NETWORK_MAC, mac)},
-            via_device=(DOMAIN, coordinator.config_entry.entry_id),
+            via_device_id=via_device_id(coordinator),
         )
 
     @property
@@ -351,7 +351,7 @@ class TechnicolorAccessPointSensor(CoordinatorEntity[TechnicolorCoordinator], Se
         self._attr_unique_id = f"{mac}-access_point"
         self._attr_device_info = DeviceInfo(
             connections={(CONNECTION_NETWORK_MAC, mac)},
-            via_device=(DOMAIN, coordinator.config_entry.entry_id),
+            via_device_id=via_device_id(coordinator),
         )
 
     @property
@@ -394,7 +394,7 @@ class TechnicolorHostSensor(CoordinatorEntity[TechnicolorCoordinator], SensorEnt
         self._attr_unique_id = f"{mac}-{description.key}"
         self._attr_device_info = DeviceInfo(
             connections={(CONNECTION_NETWORK_MAC, mac)},
-            via_device=(DOMAIN, coordinator.config_entry.entry_id),
+            via_device_id=via_device_id(coordinator),
         )
 
     @property

@@ -1,11 +1,27 @@
 """Base entity for the Technicolor gateway."""
 from __future__ import annotations
 
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import TechnicolorCoordinator
+
+
+def via_device_id(
+    coordinator: TechnicolorCoordinator, mac: str | None = None
+) -> str | None:
+    """Device id of a mesh node (by MAC) or, failing that, of the gateway."""
+    entry_id = coordinator.config_entry.entry_id
+    for key in (mac, entry_id) if mac else (entry_id,):
+        try:
+            return dr.async_get_device_id_by_identifier(
+                coordinator.hass, (DOMAIN, key), config_entry_id=entry_id
+            )
+        except ValueError:
+            continue
+    return None
 
 
 def gateway_device_info(coordinator: TechnicolorCoordinator) -> DeviceInfo:

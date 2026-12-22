@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import TechnicolorCoordinator, is_infrastructure, last_seen
+from .entity import via_device_id
 from .icons import (
     FALLBACK_ICON,
     icon_for_vendor_class,
@@ -63,11 +64,6 @@ async def async_setup_entry(
 
     entry.async_on_unload(coordinator.async_add_listener(add_new))
     add_new()
-
-
-def tracked_macs(coordinator: TechnicolorCoordinator) -> set[str]:
-    """MACs of hosts whose device entry has been created already."""
-    return coordinator.registered_hosts
 
 
 class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], ScannerEntity):
@@ -146,15 +142,13 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
         info = DeviceInfo(
             connections={(CONNECTION_NETWORK_MAC, self._mac)},
             identifiers={(DOMAIN, self._mac)},
-            via_device=(
-                (DOMAIN, node)
-                if node in tracked_macs(self.coordinator)
-                else (DOMAIN, self.coordinator.config_entry.entry_id)
+            via_device_id=via_device_id(
+                self.coordinator, node if node != self._mac else None
             ),
         )
         if device is not None:
-            info["name"] = self.name
-            info["model"] = (
+            info.name = self.name
+            info.model = (
                 device.product_class or device.dhcp_vendor_class or device.device_type
             )
         return info
