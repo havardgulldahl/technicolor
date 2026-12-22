@@ -15,6 +15,13 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import TechnicolorCoordinator, is_infrastructure, last_seen
+from .icons import (
+    FALLBACK_ICON,
+    icon_for_vendor_class,
+    registry_device_info,
+    vendor_for_mac,
+    warm_oui_data,
+)
 
 DEFAULT_DEVICE_NAME = "Unknown device"
 
@@ -25,6 +32,7 @@ async def async_setup_entry(
     """Set up device trackers; new hosts are added as they appear."""
     coordinator: TechnicolorCoordinator = hass.data[DOMAIN][entry.entry_id]
     tracked: set[str] = set()
+    await hass.async_add_executor_job(warm_oui_data)
 
     @callback
     def add_new() -> None:
@@ -116,6 +124,21 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
         return self._mac
 
     @property
+    def icon(self) -> str:
+        device = self._device
+        if device is None:
+            return FALLBACK_ICON
+        registry_icon = registry_device_info(
+            self.hass, self._mac, self.coordinator.config_entry.entry_id
+        )[2]
+        return (
+            registry_icon
+            or icon_for_vendor_class(
+                device.dhcp_vendor_class, device.product_class, vendor_for_mac(self._mac)
+            )
+        )
+
+    @property
     def device_info(self) -> DeviceInfo:
         device = self._device
         data = self.coordinator.data
@@ -167,6 +190,7 @@ class TechnicolorDeviceScanner(CoordinatorEntity[TechnicolorCoordinator], Scanne
             "ipv6": str(device.ipv6) if device.ipv6 else None,
             "device_type": device.device_type,
             "host_type": device.host_type,
+            "vendor": vendor_for_mac(self._mac),
             "vendor_class": device.dhcp_vendor_class,
             "product_class": device.product_class,
             "lease_type": device.lease_type,

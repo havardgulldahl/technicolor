@@ -3,7 +3,8 @@
   "name": "Technicolor",
   "documentation": "https://github.com/havardgulldahl/technicolor",
   "requirements": [
-    "pytechnicolor @ git+https://github.com/havardgulldahl/techicolorgateway.git"
+    "pytechnicolor @ git+https://github.com/havardgulldahl/techicolorgateway.git",
+    "ouilookup>=0.3.1"
   ],
   "dependencies": [],
   "codeowners": [
